@@ -84,12 +84,12 @@ func (b *Bulk) flush(ctx *models.ListenerContext, models []sql.Model) {
 		query := model.Convert()
 		result, err := b.sqlClient.Exec(query.Query, query.Args...)
 		if err != nil {
-			logger.Log.Error("error while sql exec, err: %v", err)
+			logger.Log.Error("error while sql exec", "error", err)
 			panic(err)
 		} else {
 			_, err = result.RowsAffected()
 			if err != nil {
-				logger.Log.Error("error while rows affected, err: %v", err)
+				logger.Log.Error("error while rows affected", "error", err)
 				panic(err)
 			}
 		}

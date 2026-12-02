@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 
 	jsoniter "github.com/json-iterator/go"
@@ -18,7 +19,6 @@ import (
 	"github.com/Trendyol/go-dcp-sql/sql/bulk"
 	"github.com/Trendyol/go-dcp/logger"
 	"github.com/Trendyol/go-dcp/models"
-	"github.com/sirupsen/logrus"
 	"gopkg.in/yaml.v3"
 )
 
@@ -124,7 +124,7 @@ func newConnector(cf any, mapper Mapper) (Connector, error) {
 
 	dcp, err := dcp.NewDcp(&cfg.Dcp, connector.listener)
 	if err != nil {
-		logger.Log.Error("Dcp error: %v", err)
+		logger.Log.Error("Dcp error", "error", err)
 		return nil, err
 	}
 
@@ -171,10 +171,8 @@ func (c ConnectorBuilder) Build() (Connector, error) {
 	return newConnector(c.config, c.mapper)
 }
 
-func (c ConnectorBuilder) SetLogger(logrus *logrus.Logger) ConnectorBuilder {
-	logger.Log = &logger.Loggers{
-		Logrus: logrus,
-	}
+func (c ConnectorBuilder) SetLogger(l *slog.Logger) ConnectorBuilder {
+	logger.Set(l)
 	return c
 }
 
@@ -184,9 +182,9 @@ func printConfiguration(config config.SQL) {
 
 	dst := &bytes.Buffer{}
 	if err := json.Compact(dst, configJSON); err != nil {
-		logger.Log.Error("error while print sql configuration, err: %v", err)
+		logger.Log.Error("error while print sql configuration", "error", err)
 		panic(err)
 	}
 
-	logger.Log.Info("using sql config: %v", dst.String())
+	logger.Log.Info("using sql config", "config", dst.String())
 }
