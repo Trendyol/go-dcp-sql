@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 
 	jsoniter "github.com/json-iterator/go"
@@ -18,7 +19,6 @@ import (
 	"github.com/Trendyol/go-dcp-sql/sql/bulk"
 	"github.com/Trendyol/go-dcp/logger"
 	"github.com/Trendyol/go-dcp/models"
-	"github.com/rs/zerolog"
 	"gopkg.in/yaml.v3"
 )
 
@@ -171,8 +171,8 @@ func (c ConnectorBuilder) Build() (Connector, error) {
 	return newConnector(c.config, c.mapper)
 }
 
-func (c ConnectorBuilder) SetLogger(zero zerolog.Logger) ConnectorBuilder {
-	logger.Set(zero)
+func (c ConnectorBuilder) SetLogger(l *slog.Logger) ConnectorBuilder {
+	logger.Set(l)
 	return c
 }
 
