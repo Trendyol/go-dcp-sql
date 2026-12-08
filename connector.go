@@ -69,8 +69,6 @@ type connector struct {
 	bulk                 *bulk.Bulk
 	tracerComponent      atomic.Pointer[tracing.TracerComponent]
 	stateMu              sync.Mutex
-	commitStopCh         chan struct{}
-	commitDoneCh         chan struct{}
 	shutdownDrainTimeout time.Duration
 	drainTimerMu         sync.Mutex
 	drainTimer           *time.Timer
@@ -89,24 +87,6 @@ func (c *connector) isFiniteMode() bool {
 	return c != nil && c.config != nil && c.config.Dcp.Dcp.Mode == dcpConfig.DcpModeFinite
 }
 
-func (c *connector) runCommitLoopWhenReady(stopCh, doneCh chan struct{}) {
-	defer close(doneCh)
-	if readyCh := c.dcp.WaitUntilReady(); readyCh != nil {
-		select {
-		case <-readyCh:
-		case <-stopCh:
-			return
-		}
-	}
-	c.stateMu.Lock()
-	isClosing := c.closing
-	c.stateMu.Unlock()
-	if isClosing {
-		return
-	}
-	c.bulk.StartCommitLoop()
-}
-
 func (c *connector) Start() {
 	if c == nil || c.dcp == nil {
 		return
@@ -117,33 +97,17 @@ func (c *connector) Start() {
 		return
 	}
 	c.started = true
-	stopCh := make(chan struct{})
-	c.commitStopCh = stopCh
-	var doneCh chan struct{}
-	if c.config != nil && c.bulk != nil &&
-		c.config.SQL.BatchCommitTickerDuration != nil &&
-		*c.config.SQL.BatchCommitTickerDuration > 0 {
-		doneCh = make(chan struct{})
-		c.commitDoneCh = doneCh
-	}
 	c.stateMu.Unlock()
-
-	if doneCh != nil {
-		go c.runCommitLoopWhenReady(stopCh, doneCh)
-	}
 
 	c.tracerComponent.Store(tracing.NewTracerComponent())
 	startReturned := false
 	defer func() {
-		c.stopCommitWaiter()
+		c.markClosing()
 		var fatal any
 		if c.bulk != nil {
 			c.bulk.MarkShuttingDown()
 			c.bulk.Close()
 			fatal = c.bulk.TakeFatalErr()
-		}
-		if doneCh != nil {
-			<-doneCh
 		}
 		c.stopShutdownDrainTimer()
 		if startReturned && fatal != nil {
@@ -197,21 +161,14 @@ func (c *connector) stopShutdownDrainTimer() {
 
 func (c *connector) beginShutdown() {
 	c.shuttingDown.Store(true)
-	c.stopCommitWaiter()
+	c.markClosing()
 	c.bulk.MarkShuttingDown()
 	c.armShutdownDrainTimer()
 }
 
-func (c *connector) stopCommitWaiter() {
+func (c *connector) markClosing() {
 	c.stateMu.Lock()
 	c.closing = true
-	if c.commitStopCh != nil {
-		select {
-		case <-c.commitStopCh:
-		default:
-			close(c.commitStopCh)
-		}
-	}
 	c.stateMu.Unlock()
 }
 
@@ -225,15 +182,7 @@ func (c *connector) Close() {
 			c.bulk.MarkExplicitClose()
 		}
 		c.beginShutdown()
-		defer func() {
-			c.stopShutdownDrainTimer()
-			c.stateMu.Lock()
-			doneCh := c.commitDoneCh
-			c.stateMu.Unlock()
-			if doneCh != nil {
-				<-doneCh
-			}
-		}()
+		defer c.stopShutdownDrainTimer()
 
 		if c.dcp != nil {
 			c.dcp.Close()
@@ -473,15 +422,14 @@ func newConfig(cf any) (*config.Connector, error) {
 	}
 }
 
-func validateCheckpointType(cpType string) error {
-	switch cpType {
-	case "", "manual":
-		return nil
-	case "auto":
-		logger.Log.Warn("overriding checkpoint.type=\"auto\" with \"manual\" for at-least-once SQL delivery")
-		return nil
+func normalizeCheckpointType(cpType string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(cpType)) {
+	case "", "auto":
+		return "auto", nil
+	case "manual":
+		return "manual", nil
 	default:
-		return fmt.Errorf("checkpoint.type: invalid value %q (expected \"manual\" or \"auto\")", cpType)
+		return "", fmt.Errorf("checkpoint.type: invalid value %q (expected \"auto\" or \"manual\")", cpType)
 	}
 }
 
@@ -550,9 +498,11 @@ func prepareConnectorConfig(cf any, opts connectorOptions) (*config.Connector, i
 	if err != nil {
 		return nil, 0, err
 	}
-	if err := validateCheckpointType(cfg.Dcp.Checkpoint.Type); err != nil {
+	cpType, err := normalizeCheckpointType(cfg.Dcp.Checkpoint.Type)
+	if err != nil {
 		return nil, 0, err
 	}
+	cfg.Dcp.Checkpoint.Type = cpType
 	return cfg, maxBytes, nil
 }
 
@@ -576,10 +526,7 @@ func newConnector(cf any, opts connectorOptions) (Connector, error) {
 		return nil, err
 	}
 
-	// go-dcp v1.4.x clones config in GetConfig(), so Checkpoint.Type must be set
-	// BEFORE constructing the DCP client for manual checkpointing to take effect.
 	metadataType := strings.TrimSpace(cfg.Dcp.Metadata.Type)
-	cfg.Dcp.Checkpoint.Type = "manual"
 	dcpCfg := cfg.Dcp.Clone()
 	if (opts.md != nil || opts.mdFunc != nil) && !isBuiltinDcpMetadataType(metadataType) {
 		dcpCfg.Metadata.Type = dcpConfig.MetadataTypeNoop

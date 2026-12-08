@@ -334,7 +334,6 @@ func startConnectorAsync(t *testing.T, c dcpsql.Connector) func() {
 }
 
 func baseLiveConfig(env testEnv, bucket, groupName string, port int, sCfg config.SQL) *config.Connector {
-	commitZero := time.Duration(0)
 	if sCfg.Host == "" && sCfg.DSN == "" {
 		sCfg.Host = env.pgHost
 		sCfg.Port = env.pgPort
@@ -353,9 +352,6 @@ func baseLiveConfig(env testEnv, bucket, groupName string, port int, sCfg config
 	}
 	if sCfg.BatchTickerDuration == 0 {
 		sCfg.BatchTickerDuration = 100 * time.Millisecond
-	}
-	if sCfg.BatchCommitTickerDuration == nil {
-		sCfg.BatchCommitTickerDuration = &commitZero
 	}
 	return &config.Connector{
 		Dcp: dcpConfig.Dcp{

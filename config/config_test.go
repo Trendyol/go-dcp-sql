@@ -42,7 +42,6 @@ func TestApplyDefaultsAndClone(t *testing.T) {
 
 	c := validConfig()
 	if c.SQL.SslMode != "disable" || c.SQL.BatchTickerDuration != time.Second ||
-		*c.SQL.BatchCommitTickerDuration != 5*time.Second ||
 		c.SQL.BatchSizeLimit != 1000 || c.SQL.ConcurrentRequest != 4 ||
 		c.SQL.MaxOpenConns != 16 || c.SQL.MaxIdleConns != 8 ||
 		c.SQL.MaxParamsPerQuery != defaultPostgresMaxParams ||
@@ -51,25 +50,23 @@ func TestApplyDefaultsAndClone(t *testing.T) {
 		t.Fatalf("unexpected defaults: %+v prio=%q", c.SQL, c.Dcp.Dcp.Config.Priority)
 	}
 
-	// Explicit zero commit ticker, false bools, custom priority, and retry defaults are preserved.
-	zero := time.Duration(0)
+	// Explicit false bools, custom priority, and retry defaults are preserved.
 	off := false
 	custom := &Connector{
 		SQL: SQL{
-			DriverName:                "mysql",
-			Host:                      "127.0.0.1",
-			Port:                      3306,
-			DBName:                    "shop",
-			BatchCommitTickerDuration: &zero,
-			UseTransactions:           &off,
-			PingOnStart:               &off,
-			ConcurrentRequest:         12,
-			Retry:                     Retry{Enabled: true},
+			DriverName:        "mysql",
+			Host:              "127.0.0.1",
+			Port:              3306,
+			DBName:            "shop",
+			UseTransactions:   &off,
+			PingOnStart:       &off,
+			ConcurrentRequest: 12,
+			Retry:             Retry{Enabled: true},
 		},
 	}
 	custom.Dcp.Dcp.Config.Priority = "low"
 	custom.ApplyDefaults()
-	if *custom.SQL.BatchCommitTickerDuration != 0 || custom.SQL.TransactionsEnabled() ||
+	if custom.SQL.TransactionsEnabled() ||
 		custom.SQL.PingOnStartEnabled() || custom.Dcp.Dcp.Config.Priority != "low" ||
 		custom.SQL.MaxOpenConns != 24 || custom.SQL.MaxIdleConns != 12 ||
 		custom.SQL.Retry.MaxRetries != 3 || custom.SQL.Retry.InitialInterval != 100*time.Millisecond ||
@@ -80,11 +77,9 @@ func TestApplyDefaultsAndClone(t *testing.T) {
 	// Clone isolates pointer & slice mutations.
 	cp := c.Clone()
 	cp.SQL.CollectionTableMapping[0].TableName = "other"
-	*cp.SQL.BatchCommitTickerDuration = time.Minute
 	*cp.SQL.UseTransactions = false
 	*cp.SQL.PingOnStart = false
 	if c.SQL.CollectionTableMapping[0].TableName != "public.orders" ||
-		*c.SQL.BatchCommitTickerDuration != 5*time.Second ||
 		!c.SQL.TransactionsEnabled() || !c.SQL.PingOnStartEnabled() {
 		t.Fatal("Clone shared mutable fields with original")
 	}
@@ -189,7 +184,6 @@ func TestValidateAndIdentifiers(t *testing.T) {
 		t.Fatalf("expected valid sqlite config, got %v", err)
 	}
 
-	neg := -time.Second
 	cases := []struct {
 		name    string
 		mutate  func(*Connector)
@@ -214,7 +208,6 @@ func TestValidateAndIdentifiers(t *testing.T) {
 		{"bad concurrency", func(c *Connector) { c.SQL.ConcurrentRequest = 300 }, "concurrentRequest"},
 		{"bad maxParams", func(c *Connector) { c.SQL.MaxParamsPerQuery = -1 }, "maxParamsPerQuery"},
 		{"bad batchTicker", func(c *Connector) { c.SQL.BatchTickerDuration = 0 }, "batchTickerDuration"},
-		{"neg commitTicker", func(c *Connector) { c.SQL.BatchCommitTickerDuration = &neg }, "batchCommitTickerDuration"},
 		{"bad connectTimeout", func(c *Connector) { c.SQL.ConnectTimeout = 0 }, "connectTimeout"},
 		{"bad queryTimeout", func(c *Connector) { c.SQL.QueryTimeout = 0 }, "queryTimeout"},
 		{"neg maxOpen", func(c *Connector) { c.SQL.MaxOpenConns = -1 }, "maxOpenConns"},

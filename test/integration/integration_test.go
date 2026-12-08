@@ -237,7 +237,6 @@ sql:
   driverName: postgres
   batchSizeLimit: 100
   batchTickerDuration: 100ms
-  batchCommitTickerDuration: 0s
   concurrentRequest: 2
 `, env.cbHost, env.cbUser, pickFreePort(t), uniqueName("grp-batch"), env.pgHost, env.pgUser, env.pgDB)
 	if err := os.WriteFile(ymlPath, []byte(yml), 0o600); err != nil {

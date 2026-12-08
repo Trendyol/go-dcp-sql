@@ -21,20 +21,19 @@ const (
 	DialectSQLite    = "sqlite"
 	DialectSQLServer = "sqlserver"
 
-	defaultSSLMode                   = "disable"
-	defaultBatchTickerDuration       = time.Second
-	defaultBatchCommitTickerDuration = 5 * time.Second
-	defaultBatchSizeLimit            = 1000
-	defaultBatchByteSizeLimit        = "10mb"
-	defaultConcurrentRequest         = 4
-	defaultConnectTimeout            = 10 * time.Second
-	defaultQueryTimeout              = 30 * time.Second
-	defaultConnMaxLifetime           = 30 * time.Minute
-	defaultConnMaxIdleTime           = 5 * time.Minute
-	defaultRetryMaxRetries           = 3
-	defaultRetryInitialInterval      = 100 * time.Millisecond
-	defaultRetryMaxInterval          = 5 * time.Second
-	defaultDCPPriority               = "high"
+	defaultSSLMode              = "disable"
+	defaultBatchTickerDuration  = time.Second
+	defaultBatchSizeLimit       = 1000
+	defaultBatchByteSizeLimit   = "10mb"
+	defaultConcurrentRequest    = 4
+	defaultConnectTimeout       = 10 * time.Second
+	defaultQueryTimeout         = 30 * time.Second
+	defaultConnMaxLifetime      = 30 * time.Minute
+	defaultConnMaxIdleTime      = 5 * time.Minute
+	defaultRetryMaxRetries      = 3
+	defaultRetryInitialInterval = 100 * time.Millisecond
+	defaultRetryMaxInterval     = 5 * time.Second
+	defaultDCPPriority          = "high"
 
 	minBatchSizeLimit    = 1
 	maxBatchSizeLimit    = 100_000
@@ -64,32 +63,31 @@ type Retry struct {
 // SQL holds database connection, pooling, dialect, batching, concurrency, retry,
 // and DefaultMapper collection-to-table mapping settings.
 type SQL struct {
-	Host                      string                   `yaml:"host" mapstructure:"host"`
-	User                      string                   `yaml:"user" mapstructure:"user"`
-	Password                  string                   `yaml:"password" mapstructure:"password"`
-	DBName                    string                   `yaml:"dbName" mapstructure:"dbName"`
-	SslMode                   string                   `yaml:"sslMode" mapstructure:"sslMode"`
-	DriverName                string                   `yaml:"driverName" mapstructure:"driverName"`
-	Dialect                   string                   `yaml:"dialect" mapstructure:"dialect"`
-	DSN                       string                   `yaml:"dsn" mapstructure:"dsn"`
-	CollectionTableMapping    []CollectionTableMapping `yaml:"collectionTableMapping,omitempty" mapstructure:"collectionTableMapping"`
-	BatchByteSizeLimit        any                      `yaml:"batchByteSizeLimit" mapstructure:"batchByteSizeLimit"`
-	BatchCommitTickerDuration *time.Duration           `yaml:"batchCommitTickerDuration" mapstructure:"batchCommitTickerDuration"`
-	UseTransactions           *bool                    `yaml:"useTransactions" mapstructure:"useTransactions"`
-	PingOnStart               *bool                    `yaml:"pingOnStart" mapstructure:"pingOnStart"`
-	BatchTickerDuration       time.Duration            `yaml:"batchTickerDuration" mapstructure:"batchTickerDuration"`
-	ConnectTimeout            time.Duration            `yaml:"connectTimeout" mapstructure:"connectTimeout"`
-	QueryTimeout              time.Duration            `yaml:"queryTimeout" mapstructure:"queryTimeout"`
-	ConnMaxLifetime           time.Duration            `yaml:"connMaxLifetime" mapstructure:"connMaxLifetime"`
-	ConnMaxIdleTime           time.Duration            `yaml:"connMaxIdleTime" mapstructure:"connMaxIdleTime"`
-	Retry                     Retry                    `yaml:"retry" mapstructure:"retry"`
-	BatchSizeLimit            int                      `yaml:"batchSizeLimit" mapstructure:"batchSizeLimit"`
-	ConcurrentRequest         int                      `yaml:"concurrentRequest" mapstructure:"concurrentRequest"`
-	MaxParamsPerQuery         int                      `yaml:"maxParamsPerQuery" mapstructure:"maxParamsPerQuery"`
-	MaxOpenConns              int                      `yaml:"maxOpenConns" mapstructure:"maxOpenConns"`
-	MaxIdleConns              int                      `yaml:"maxIdleConns" mapstructure:"maxIdleConns"`
-	Port                      uint16                   `yaml:"port" mapstructure:"port"`
-	SkipRowsAffected          bool                     `yaml:"skipRowsAffected" mapstructure:"skipRowsAffected"`
+	Host                   string                   `yaml:"host" mapstructure:"host"`
+	User                   string                   `yaml:"user" mapstructure:"user"`
+	Password               string                   `yaml:"password" mapstructure:"password"`
+	DBName                 string                   `yaml:"dbName" mapstructure:"dbName"`
+	SslMode                string                   `yaml:"sslMode" mapstructure:"sslMode"`
+	DriverName             string                   `yaml:"driverName" mapstructure:"driverName"`
+	Dialect                string                   `yaml:"dialect" mapstructure:"dialect"`
+	DSN                    string                   `yaml:"dsn" mapstructure:"dsn"`
+	CollectionTableMapping []CollectionTableMapping `yaml:"collectionTableMapping,omitempty" mapstructure:"collectionTableMapping"`
+	BatchByteSizeLimit     any                      `yaml:"batchByteSizeLimit" mapstructure:"batchByteSizeLimit"`
+	UseTransactions        *bool                    `yaml:"useTransactions" mapstructure:"useTransactions"`
+	PingOnStart            *bool                    `yaml:"pingOnStart" mapstructure:"pingOnStart"`
+	BatchTickerDuration    time.Duration            `yaml:"batchTickerDuration" mapstructure:"batchTickerDuration"`
+	ConnectTimeout         time.Duration            `yaml:"connectTimeout" mapstructure:"connectTimeout"`
+	QueryTimeout           time.Duration            `yaml:"queryTimeout" mapstructure:"queryTimeout"`
+	ConnMaxLifetime        time.Duration            `yaml:"connMaxLifetime" mapstructure:"connMaxLifetime"`
+	ConnMaxIdleTime        time.Duration            `yaml:"connMaxIdleTime" mapstructure:"connMaxIdleTime"`
+	Retry                  Retry                    `yaml:"retry" mapstructure:"retry"`
+	BatchSizeLimit         int                      `yaml:"batchSizeLimit" mapstructure:"batchSizeLimit"`
+	ConcurrentRequest      int                      `yaml:"concurrentRequest" mapstructure:"concurrentRequest"`
+	MaxParamsPerQuery      int                      `yaml:"maxParamsPerQuery" mapstructure:"maxParamsPerQuery"`
+	MaxOpenConns           int                      `yaml:"maxOpenConns" mapstructure:"maxOpenConns"`
+	MaxIdleConns           int                      `yaml:"maxIdleConns" mapstructure:"maxIdleConns"`
+	Port                   uint16                   `yaml:"port" mapstructure:"port"`
+	SkipRowsAffected       bool                     `yaml:"skipRowsAffected" mapstructure:"skipRowsAffected"`
 }
 
 // CollectionTableMapping maps a Couchbase collection (or "scope.collection") to
@@ -118,10 +116,6 @@ func (s SQL) Clone() SQL {
 	if s.CollectionTableMapping != nil {
 		cp.CollectionTableMapping = make([]CollectionTableMapping, len(s.CollectionTableMapping))
 		copy(cp.CollectionTableMapping, s.CollectionTableMapping)
-	}
-	if s.BatchCommitTickerDuration != nil {
-		v := *s.BatchCommitTickerDuration
-		cp.BatchCommitTickerDuration = &v
 	}
 	if s.UseTransactions != nil {
 		v := *s.UseTransactions
@@ -158,10 +152,6 @@ func (c *Connector) ApplyDefaults() {
 	}
 	if c.SQL.BatchTickerDuration == 0 {
 		c.SQL.BatchTickerDuration = defaultBatchTickerDuration
-	}
-	if c.SQL.BatchCommitTickerDuration == nil {
-		d := defaultBatchCommitTickerDuration
-		c.SQL.BatchCommitTickerDuration = &d
 	}
 	if c.SQL.BatchSizeLimit == 0 {
 		c.SQL.BatchSizeLimit = defaultBatchSizeLimit
@@ -405,9 +395,6 @@ func (s SQL) validateBatchAndPool() error {
 	}
 	if s.BatchTickerDuration <= 0 {
 		return fmt.Errorf("sql.batchTickerDuration: must be positive (got %v)", s.BatchTickerDuration)
-	}
-	if s.BatchCommitTickerDuration != nil && *s.BatchCommitTickerDuration < 0 {
-		return fmt.Errorf("sql.batchCommitTickerDuration: cannot be negative (got %v)", *s.BatchCommitTickerDuration)
 	}
 	if s.ConnectTimeout <= 0 {
 		return fmt.Errorf("sql.connectTimeout: must be positive (got %v)", s.ConnectTimeout)

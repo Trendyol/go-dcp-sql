@@ -2,7 +2,7 @@
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Trendyol/go-dcp-sql/badge)](https://scorecard.dev/viewer/?uri=github.com/Trendyol/go-dcp-sql) [![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Trendyol/go-dcp-sql/badges/coverage.json)](https://github.com/Trendyol/go-dcp-sql/actions/workflows/build.yml) [![Go Reference](https://pkg.go.dev/badge/github.com/Trendyol/go-dcp-sql.svg)](https://pkg.go.dev/github.com/Trendyol/go-dcp-sql) [![Go Report Card](https://goreportcard.com/badge/github.com/Trendyol/go-dcp-sql)](https://goreportcard.com/report/github.com/Trendyol/go-dcp-sql)
 
-Stream documents from Couchbase DCP to relational SQL databases in near real-time with [go-dcp](https://github.com/Trendyol/go-dcp) (`BatchConsumer`, at-least-once manual checkpoints).
+Stream documents from Couchbase DCP to relational SQL databases in near real-time with [go-dcp](https://github.com/Trendyol/go-dcp) (`BatchConsumer`, at-least-once ack-gated checkpoints).
 
 The root module is **driver-agnostic** — blank-import any `database/sql` driver in your app (`lib/pq`, `pgx/v5/stdlib`, `go-sql-driver/mysql`, `mattn/go-sqlite3`, `modernc.org/sqlite`, `microsoft/go-mssqldb`, etc.).
 
@@ -101,7 +101,7 @@ Inferred from `sql.driverName` unless `sql.dialect` is set:
 
 ## Configuration
 
-See [go-dcp configuration](https://github.com/Trendyol/go-dcp#configuration) for DCP settings. YAML files support `${ENV_VAR}` expansion. `checkpoint.type` is enforced to `"manual"` and unset `dcp.config.priority` defaults to `"high"`.
+See [go-dcp configuration](https://github.com/Trendyol/go-dcp#configuration) for DCP settings. YAML files support `${ENV_VAR}` expansion. Checkpointing uses `go-dcp`'s default `checkpoint.type: "auto"` (`checkpoint.interval: 60s`) gated on `batch.Ack()`; set `checkpoint.type: "manual"` to commit synchronously after every flushed batch. Unset `dcp.config.priority` defaults to `"high"`.
 
 ### SQL (`sql.*`)
 
@@ -117,7 +117,6 @@ See [go-dcp configuration](https://github.com/Trendyol/go-dcp#configuration) for
 | `batchSizeLimit` | int | `1000` | Max SQL actions per flush (`1..100,000`). |
 | `batchByteSizeLimit` | int / string | `10mb` | Max estimated bytes per batch (max `1 GiB`). |
 | `batchTickerDuration` | duration | `1s` | Max wait before flushing a partial batch. |
-| `batchCommitTickerDuration` | *duration | `5s` | Periodic checkpoint commit interval (`0s` = commit every flush). |
 | `concurrentRequest` | int | `4` | Max in-flight SQL flushes (`1..256`; `1` = synchronous). |
 | `useTransactions` | *bool | `true` | Wrap multi-statement batches in a transaction. |
 | `maxParamsPerQuery` | int | dialect | Bind-parameter ceiling per coalesced statement. |

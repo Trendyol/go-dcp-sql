@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -35,7 +36,6 @@ type Bulk struct {
 	sinkResponseHandler     dcpSQL.SinkResponseHandler
 	dcpCheckpointCommit     func()
 	batchTicker             *time.Ticker
-	commitTicker            *time.Ticker
 	metric                  *Metric
 	pipeline                *bulkPipeline
 	stopCh                  chan struct{}
@@ -54,7 +54,6 @@ type Bulk struct {
 	lastBatchByteSize       int64
 	batchByteSizeLimit      int64
 	batchTickerDuration     time.Duration
-	commitTickerDuration    time.Duration
 	queryTimeout            time.Duration
 	shutdownDrainTimeout    time.Duration
 	batchSizeLimit          int
@@ -103,7 +102,6 @@ type Bulk struct {
 	dbCloseOnce             sync.Once
 	dbCloseErr              error
 	hasUncommittedAcks      atomic.Bool
-	commitLoopRunning       atomic.Bool
 	batchLoopRunning        atomic.Bool
 	forceCommit             atomic.Bool
 	stopping                atomic.Bool
@@ -115,6 +113,7 @@ type Bulk struct {
 	useTransactions         bool
 	skipRowsAffected        bool
 	finiteMode              bool
+	manualCommit            bool
 	isDcpRebalancing        bool
 }
 
@@ -174,10 +173,6 @@ func NewBulkWithOptions(cfg *config.Connector, dcpCheckpointCommit func(), opts 
 		})
 	}
 
-	var commitTickerDur time.Duration
-	if cloned.SQL.BatchCommitTickerDuration != nil {
-		commitTickerDur = *cloned.SQL.BatchCommitTickerDuration
-	}
 	dialect := dcpSQL.Dialect(cloned.SQL.EffectiveDialect())
 	maxParams := cloned.SQL.MaxParamsPerQuery
 	if maxParams <= 0 {
@@ -196,12 +191,12 @@ func NewBulkWithOptions(cfg *config.Connector, dcpCheckpointCommit func(), opts 
 		useTransactions:      cloned.SQL.TransactionsEnabled(),
 		skipRowsAffected:     cloned.SQL.SkipRowsAffected,
 		finiteMode:           cloned.Dcp.Dcp.Mode == dcpConfig.DcpModeFinite,
+		manualCommit:         strings.EqualFold(strings.TrimSpace(cloned.Dcp.Checkpoint.Type), "manual"),
 		batchSizeLimit:       cloned.SQL.BatchSizeLimit,
 		batchByteSizeLimit:   byteLimit,
 		concurrentRequest:    conc,
 		maxParamsPerQuery:    maxParams,
 		batchTickerDuration:  cloned.SQL.BatchTickerDuration,
-		commitTickerDuration: commitTickerDur,
 		queryTimeout:         cloned.SQL.QueryTimeout,
 		shutdownDrainTimeout: defaultShutdownDrainTimeout,
 		stopCh:               make(chan struct{}),
@@ -463,50 +458,18 @@ func (b *Bulk) StartBulk() {
 	}()
 }
 
-// StartCommitLoop starts decoupled periodic checkpoint commits while uncommitted acks exist.
-func (b *Bulk) StartCommitLoop() {
-	if b == nil || b.commitTickerDuration <= 0 {
-		return
-	}
-	b.loopMu.Lock()
-	if b.isClosed() || b.commitLoopRunning.Load() {
-		b.loopMu.Unlock()
-		return
-	}
-	ticker := time.NewTicker(b.commitTickerDuration)
-	b.commitTicker = ticker
-	b.commitLoopRunning.Store(true)
-	b.loopsWG.Add(1)
-	stopCh := b.stopCh
-	b.loopMu.Unlock()
-
-	go func() {
-		defer func() {
-			ticker.Stop()
-			b.commitLoopRunning.Store(false)
-			b.loopsWG.Done()
-		}()
-		for {
-			select {
-			case <-stopCh:
-				return
-			case <-ticker.C:
-				b.FlushPendingCommit()
-			}
-		}
-	}()
-}
-
 func (b *Bulk) commitAfterAck(commitFn func()) {
-	b.hasUncommittedAcks.Store(true)
-	if !b.commitLoopRunning.Load() || b.isForceCommit() {
-		b.runCommit(commitFn)
+	if !b.manualCommit {
+		return
 	}
+	b.hasUncommittedAcks.Store(true)
+	b.runCommit(commitFn)
 }
 
-// FlushPendingCommit persists acknowledged checkpoints when new acks exist and no fatal error is latched.
+// FlushPendingCommit persists acknowledged checkpoints in manual checkpoint mode
+// when new acks exist and no fatal error is latched.
 func (b *Bulk) FlushPendingCommit() {
-	if b == nil || b.hasFatalErr() || b.wasCanceled() {
+	if b == nil || !b.manualCommit || b.hasFatalErr() || b.wasCanceled() {
 		return
 	}
 	if !b.hasUncommittedAcks.Load() {
@@ -582,9 +545,6 @@ func (b *Bulk) Close() {
 		b.closeStopCh()
 		if b.batchTicker != nil {
 			b.batchTicker.Stop()
-		}
-		if b.commitTicker != nil {
-			b.commitTicker.Stop()
 		}
 		b.loopMu.Unlock()
 		if b.pipeline != nil {

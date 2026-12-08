@@ -202,10 +202,16 @@ sql:
 	if _, err := newConfig(filepath.Join(dir, "missing.yml")); err == nil {
 		t.Fatal("expected missing file error")
 	}
-	if err := validateCheckpointType("auto"); err != nil {
-		t.Fatal(err)
+	if cp, err := normalizeCheckpointType(""); err != nil || cp != "auto" {
+		t.Fatalf("expected default auto, got %q err=%v", cp, err)
 	}
-	if err := validateCheckpointType("bogus"); err == nil {
+	if cp, err := normalizeCheckpointType("AUTO"); err != nil || cp != "auto" {
+		t.Fatalf("expected auto, got %q err=%v", cp, err)
+	}
+	if cp, err := normalizeCheckpointType("manual"); err != nil || cp != "manual" {
+		t.Fatalf("expected manual, got %q err=%v", cp, err)
+	}
+	if _, err := normalizeCheckpointType("bogus"); err == nil {
 		t.Fatal("expected invalid checkpoint.type error")
 	}
 }
@@ -252,8 +258,9 @@ func TestConnectorBuilderLifecycleBatchAndFiniteDrainTimeout(t *testing.T) {
 		t.Fatal("expected error when explicit mapper is nil")
 	}
 
-	// Full newConnector flow via fakeDcp verifies Checkpoint.Type forced to manual BEFORE NewBatchDcp
-	// and non-builtin metadata type substituted to noop.
+	// Full newConnector flow via fakeDcp verifies Checkpoint.Type defaults/normalizes to auto
+	// (leaving go-dcp's native checkpoint.interval untouched) and non-builtin metadata type
+	// substitutes to noop.
 	var gotDcpCfg *dcpConfig.Dcp
 	started := make(chan struct{})
 	releaseStart := make(chan struct{})
@@ -277,8 +284,11 @@ func TestConnectorBuilderLifecycleBatchAndFiniteDrainTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotDcpCfg.Checkpoint.Type != "manual" {
-		t.Fatalf("expected checkpoint.type=manual before NewBatchDcp, got %q", gotDcpCfg.Checkpoint.Type)
+	if gotDcpCfg.Checkpoint.Type != "auto" {
+		t.Fatalf("expected checkpoint.type=auto before NewBatchDcp, got %q", gotDcpCfg.Checkpoint.Type)
+	}
+	if gotDcpCfg.Checkpoint.Interval != 0 {
+		t.Fatalf("expected go-dcp default checkpoint.interval (unset), got %v", gotDcpCfg.Checkpoint.Interval)
 	}
 	if gotDcpCfg.Metadata.Type != dcpConfig.MetadataTypeNoop {
 		t.Fatalf("expected noop metadata bridge for custom metadata, got %q", gotDcpCfg.Metadata.Type)

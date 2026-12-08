@@ -212,17 +212,15 @@ func (h *testResponseHandler) OnError(ctx *dcpSQL.SinkResponseHandlerContext) {
 }
 
 func baseTestCfg(conc int) *config.Connector {
-	zero := time.Duration(0)
 	c := &config.Connector{
 		SQL: config.SQL{
-			DriverName:                "postgres",
-			BatchSizeLimit:            100,
-			BatchByteSizeLimit:        "1mb",
-			BatchTickerDuration:       50 * time.Millisecond,
-			BatchCommitTickerDuration: &zero,
-			ConcurrentRequest:         conc,
-			QueryTimeout:              2 * time.Second,
-			ConnectTimeout:            2 * time.Second,
+			DriverName:          "postgres",
+			BatchSizeLimit:      100,
+			BatchByteSizeLimit:  "1mb",
+			BatchTickerDuration: 50 * time.Millisecond,
+			ConcurrentRequest:   conc,
+			QueryTimeout:        2 * time.Second,
+			ConnectTimeout:      2 * time.Second,
 		},
 	}
 	c.ApplyDefaults()
@@ -328,7 +326,9 @@ func TestClassifySQLErrorAndRetryBackoff(t *testing.T) {
 func TestSingleStatementSkipsTxAndMultiStatementUsesTx(t *testing.T) {
 	db, st := openMockDB(t)
 	var commits atomic.Int32
-	b, err := NewBulkWithOptions(baseTestCfg(1), func() { commits.Add(1) }, Options{DB: db})
+	cfg := baseTestCfg(1)
+	cfg.Dcp.Checkpoint.Type = "manual"
+	b, err := NewBulkWithOptions(cfg, func() { commits.Add(1) }, Options{DB: db})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -597,7 +597,6 @@ func TestLegacyAddActionsTickerAndNilGuards(t *testing.T) {
 		t.Fatal("unexpected nil Bulk responses")
 	}
 	nilBulk.StartBulk()
-	nilBulk.StartCommitLoop()
 	nilBulk.FlushActions()
 	nilBulk.FlushPendingCommit()
 	nilBulk.Drain()
@@ -611,8 +610,7 @@ func TestLegacyAddActionsTickerAndNilGuards(t *testing.T) {
 	cfg := baseTestCfg(1)
 	cfg.SQL.BatchSizeLimit = 2
 	cfg.SQL.BatchTickerDuration = 20 * time.Millisecond
-	commitDur := 20 * time.Millisecond
-	cfg.SQL.BatchCommitTickerDuration = &commitDur
+	cfg.Dcp.Checkpoint.Type = "manual"
 
 	var commits atomic.Int32
 	b, err := NewBulkWithOptions(cfg, func() { commits.Add(1) }, Options{DB: db})
@@ -620,7 +618,6 @@ func TestLegacyAddActionsTickerAndNilGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.StartBulk()
-	b.StartCommitLoop()
 
 	var acks atomic.Int32
 	lctx := &models.ListenerContext{Ack: func() { acks.Add(1) }}
@@ -648,6 +645,23 @@ func TestLegacyAddActionsTickerAndNilGuards(t *testing.T) {
 		t.Fatal("expected SQL execution")
 	}
 	st.mu.Unlock()
+
+	// In default auto checkpoint mode, Bulk acknowledges without invoking manual Commit().
+	var autoCommits atomic.Int32
+	autoCfg := baseTestCfg(1)
+	autoBulk, err := NewBulkWithOptions(autoCfg, func() { autoCommits.Add(1) }, Options{DB: db})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var autoAcks atomic.Int32
+	autoBulk.ProcessBatch(1, func(int) (time.Time, string, []dcpSQL.Model) {
+		return time.Now(), "k1", []dcpSQL.Model{dcpSQL.NewUpsert("docs", []string{"id"}, []any{"1"}, []string{"id"})}
+	}, func() { autoAcks.Add(1) }, func() { autoCommits.Add(1) })
+	autoBulk.FlushPendingCommit()
+	autoBulk.Close()
+	if autoAcks.Load() != 1 || autoCommits.Load() != 0 {
+		t.Fatalf("auto checkpoint mode: expected acks=1 commits=0, got acks=%d commits=%d", autoAcks.Load(), autoCommits.Load())
+	}
 }
 
 func TestBulkEstimationHelpersAndLifecycleFlags(t *testing.T) {
