@@ -6,7 +6,7 @@ replace github.com/Trendyol/go-dcp-sql => ./../..
 
 require (
 	github.com/Trendyol/go-dcp-sql v0.0.0
-	github.com/lib/pq v1.10.9
+	github.com/lib/pq v1.12.3
 )
 
 require (
