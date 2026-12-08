@@ -1,7 +1,7 @@
 hosts:
   - localhost:8091
 username: user
-password: 123456
+password: password
 bucketName: dcp-test
 rollbackMitigation:
   disabled: true
@@ -10,11 +10,15 @@ checkpoint:
 dcp:
   group:
     name: groupName
+    membership:
+      type: static
+      memberNumber: 1
+      totalMembers: 1
 metadata:
   type: couchbase
   readOnly: true
   config:
-    bucket: dcp-test
+    bucket: checkpoint-bucket-name
     scope: _default
     collection: _default
 sql:
@@ -25,9 +29,13 @@ sql:
   port: 5432
   driverName: postgres
   sslMode: "disable"
+  batchSizeLimit: 1000
+  batchByteSizeLimit: 10mb
+  batchTickerDuration: 250ms
+  concurrentRequest: 4
   collectionTableMapping:
     - collection: _default
-      tableName: "public.example_table"
+      tableName: public.example_table
       keyColumnName: id
       valueColumnName: name
       audit:

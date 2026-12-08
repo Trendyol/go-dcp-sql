@@ -3,36 +3,114 @@ name: Integration
 on:
   push:
     branches: [master]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/dependabot.yml'
+      - 'LICENSE'
   pull_request:
     branches: [master]
     types: [opened, reopened, synchronize]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/dependabot.yml'
+      - 'LICENSE'
+  schedule:
+    - cron: '0 4 * * 0'
+  workflow_dispatch:
+    inputs:
+      postgres_version:
+        description: 'PostgreSQL version to test'
+        type: choice
+        default: 'all'
+        options:
+          - 'all'
+          - '16'
+          - '17'
+
+permissions:
+  contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || format('{0}-{1}', github.event_name, github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  integration:
+  plan:
+    name: Resolve PostgreSQL Matrix
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      versions: ${{ steps.matrix.outputs.versions }}
+    steps:
+      - name: Select PostgreSQL versions
+        id: matrix
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.postgres_version }}
+        run: |
+          img_16="postgres:16-alpine@sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf"
+          img_17="postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_VERSION" = "16" ]; then
+            versions=$(jq -nc --arg i "$img_16" '[{"pg_version":"16","pg_image":$i}]')
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_VERSION" = "17" ]; then
+            versions=$(jq -nc --arg i "$img_17" '[{"pg_version":"17","pg_image":$i}]')
+          else
+            versions=$(jq -nc --arg i16 "$img_16" --arg i17 "$img_17" '[{"pg_version":"16","pg_image":$i16},{"pg_version":"17","pg_image":$i17}]')
+          fi
+          echo "versions=${versions}" >> "$GITHUB_OUTPUT"
+          echo "Selected PostgreSQL matrix: ${versions}"
+
+  integration:
+    name: Integration (PostgreSQL ${{ matrix.pg_version }})
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.versions) }}
+    env:
+      POSTGRES_IMAGE: ${{ matrix.pg_image }}
+      PG_HOST: localhost
+      PG_PORT: "5432"
+      PG_USER: user
+      PG_PASSWORD: password
+      PG_DB: example
+      CB_HOST: localhost:8091
+      CB_USERNAME: user
+      CB_PASSWORD: password
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26'
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            test/integration/go.sum
 
-      - name: Start containers
+      - name: Start Couchbase and PostgreSQL ${{ matrix.pg_version }}
         run: make compose
 
-      - name: Docker status
-        run: sleep 60 && docker ps -a && docker logs go-dcp-sql-couchbase-1 && docker logs go-dcp-sql-postgres-1
+      - name: Run integration tests
+        run: |
+          go mod download
+          go mod verify
+          (cd test/integration && go mod download && go mod verify && go test -v -race -count=1 -timeout=10m .)
 
-      - name: Integration Test
-        run: cd test/integration && go test -v integration_test.go
-        env:
-          INPUT_PUBLISH: false
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Collect container logs on failure
+        if: failure()
+        run: docker compose logs --tail=200
+
+      - name: Stop containers
+        if: always()
+        run: docker compose down -v --remove-orphans
