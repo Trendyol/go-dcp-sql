@@ -2,102 +2,139 @@ package dcpsql
 
 import (
 	"fmt"
+	"strings"
+	"sync"
 
 	"github.com/Trendyol/go-dcp-sql/config"
 	"github.com/Trendyol/go-dcp-sql/couchbase"
 	"github.com/Trendyol/go-dcp-sql/sql"
+	"github.com/Trendyol/go-dcp/models"
 )
 
+// Mapper translates a single Couchbase DCP event into zero or more SQL actions.
 type Mapper func(event couchbase.Event) []sql.Model
 
+// BatchMapper translates an owned micro-batch of DCP events at once.
+// Returned outer slice entries map 1:1 to batch.Items by index; nil/empty inner
+// slices or a shorter outer slice skip those items. Callers must treat batch.Items
+// as read-only and must not call batch.Ack or batch.Commit directly.
+type BatchMapper func(batch *models.Batch) [][]sql.Model
+
+type compiledMapping struct {
+	tableName       string
+	columns         []string
+	conflictColumns []string
+	updateColumns   []string
+	createdAtCol    string
+	updatedAtCol    string
+}
+
+type mappingIndex struct {
+	byCollection map[string]compiledMapping
+	hasQualified bool
+}
+
+func newMappingIndex(mappings []config.CollectionTableMapping) *mappingIndex {
+	idx := &mappingIndex{
+		byCollection: make(map[string]compiledMapping, len(mappings)),
+	}
+	for _, m := range mappings {
+		cm := compiledMapping{
+			tableName:       m.TableName,
+			columns:         []string{m.KeyColumnName, m.ValueColumnName},
+			conflictColumns: []string{m.KeyColumnName},
+			updateColumns:   []string{m.ValueColumnName},
+		}
+		if m.Audit.Enabled {
+			cm.createdAtCol = m.Audit.CreatedAtColumnName
+			cm.updatedAtCol = m.Audit.UpdatedAtColumnName
+		}
+		if strings.ContainsRune(m.Collection, '.') {
+			idx.hasQualified = true
+		}
+		idx.byCollection[m.Collection] = cm
+	}
+	return idx
+}
+
+func (idx *mappingIndex) lookup(scopeName, collectionName string) (compiledMapping, bool) {
+	if idx == nil || len(idx.byCollection) == 0 {
+		return compiledMapping{}, false
+	}
+	if idx.hasQualified && scopeName != "" {
+		if m, ok := idx.byCollection[scopeName+"."+collectionName]; ok {
+			return m, true
+		}
+	}
+	m, ok := idx.byCollection[collectionName]
+	return m, ok
+}
+
+func (idx *mappingIndex) mapEvent(event couchbase.Event) []sql.Model {
+	if !event.IsMutated && !event.IsDeleted && !event.IsExpired {
+		return nil
+	}
+	mapping, ok := idx.lookup(event.ScopeName, event.CollectionName)
+	if !ok {
+		if event.ScopeName != "" {
+			panic(fmt.Sprintf("no mapping found for collection: %s.%s", event.ScopeName, event.CollectionName))
+		}
+		panic("no mapping found for collection: " + event.CollectionName)
+	}
+	if event.IsMutated {
+		return []sql.Model{buildUpsertModel(mapping, event)}
+	}
+	return []sql.Model{buildDeleteModel(mapping, event)}
+}
+
 var (
-	collectionTableMappings *[]config.CollectionTableMapping
-	mappingCache            = make(map[string]config.CollectionTableMapping)
+	globalMappingsMu sync.RWMutex
+	globalMappings   *mappingIndex
 )
 
+// SetCollectionTableMappings updates the package-level mapping table used by
+// direct calls to DefaultMapper. Connectors built via ConnectorBuilder keep an
+// isolated per-connector copy so multiple connectors can coexist safely.
 func SetCollectionTableMappings(mappings *[]config.CollectionTableMapping) {
-	collectionTableMappings = mappings
-	mappingCache = make(map[string]config.CollectionTableMapping)
+	globalMappingsMu.Lock()
+	defer globalMappingsMu.Unlock()
+	if mappings == nil {
+		globalMappings = nil
+		return
+	}
+	globalMappings = newMappingIndex(*mappings)
 }
 
+// DefaultMapper maps mutations to typed sql.Upsert actions and deletions/expirations
+// to typed sql.Delete actions using configured collectionTableMapping rules so the
+// bulk processor can automatically coalesce contiguous rows into multi-row statements.
 func DefaultMapper(event couchbase.Event) []sql.Model {
-	if event.IsMutated {
-		mapping := findCollectionTableMapping(event.CollectionName)
-		query := buildUpsertQuery(mapping, event)
-
-		return []sql.Model{&query}
-	} else if event.IsDeleted || event.IsExpired {
-		mapping := findCollectionTableMapping(event.CollectionName)
-		query := buildDeleteQuery(mapping, event)
-		return []sql.Model{&query}
-	}
-
-	return nil
+	globalMappingsMu.RLock()
+	idx := globalMappings
+	globalMappingsMu.RUnlock()
+	return idx.mapEvent(event)
 }
 
-func findCollectionTableMapping(collectionName string) config.CollectionTableMapping {
-	if mapping, exists := mappingCache[collectionName]; exists {
-		return mapping
+func buildUpsertModel(mapping compiledMapping, event couchbase.Event) *sql.Upsert {
+	keyStr := string(event.Key)
+	return &sql.Upsert{
+		Table:           mapping.tableName,
+		Columns:         mapping.columns,
+		Values:          []any{keyStr, string(event.Value)},
+		ConflictColumns: mapping.conflictColumns,
+		UpdateColumns:   mapping.updateColumns,
+		CreatedAtColumn: mapping.createdAtCol,
+		UpdatedAtColumn: mapping.updatedAtCol,
+		Key:             keyStr,
 	}
-
-	for _, mapping := range *collectionTableMappings {
-		if mapping.Collection == collectionName {
-			mappingCache[collectionName] = mapping
-			return mapping
-		}
-	}
-
-	panic(fmt.Sprintf("no mapping found for collection: %s", collectionName))
 }
 
-func buildUpsertQuery(mapping config.CollectionTableMapping, event couchbase.Event) sql.Raw {
-	var query sql.Raw
-
-	audit := mapping.Audit
-	if audit.Enabled && len(audit.CreatedAtColumnName) > 0 && len(audit.UpdatedAtColumnName) > 0 {
-		query = sql.Raw{
-			Query: fmt.Sprintf(
-				"INSERT INTO %s (%s, %s, %s, %s) VALUES($1, $2, NOW(), NOW()) "+
-					"ON CONFLICT (%s) DO UPDATE SET "+
-					"%s = $2, %s = NOW()",
-				mapping.TableName,
-				mapping.KeyColumnName,
-				mapping.ValueColumnName,
-				audit.CreatedAtColumnName,
-				audit.UpdatedAtColumnName,
-				mapping.KeyColumnName,
-				mapping.ValueColumnName,
-				audit.UpdatedAtColumnName,
-			),
-			Args: []interface{}{
-				string(event.Key),
-				string(event.Value),
-			},
-		}
-	} else {
-		query = sql.Raw{
-			Query: fmt.Sprintf(
-				"INSERT INTO %s (%s, %s) VALUES($1, $2) "+
-					"ON CONFLICT (%s) DO UPDATE SET %s = $2",
-				mapping.TableName,
-				mapping.KeyColumnName,
-				mapping.ValueColumnName,
-				mapping.KeyColumnName,
-				mapping.ValueColumnName,
-			),
-			Args: []interface{}{
-				string(event.Key),
-				string(event.Value),
-			},
-		}
-	}
-
-	return query
-}
-
-func buildDeleteQuery(mapping config.CollectionTableMapping, event couchbase.Event) sql.Raw {
-	return sql.Raw{
-		Query: fmt.Sprintf("DELETE FROM %s WHERE %s = $1", mapping.TableName, mapping.KeyColumnName),
-		Args:  []interface{}{string(event.Key)},
+func buildDeleteModel(mapping compiledMapping, event couchbase.Event) *sql.Delete {
+	keyStr := string(event.Key)
+	return &sql.Delete{
+		Table:      mapping.tableName,
+		KeyColumns: mapping.conflictColumns,
+		KeyValues:  []any{keyStr},
+		Key:        keyStr,
 	}
 }

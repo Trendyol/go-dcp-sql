@@ -1,25 +1,33 @@
 package main
 
 import (
-	"fmt"
-	"github.com/Trendyol/go-dcp-sql"
+	dcpsql "github.com/Trendyol/go-dcp-sql"
 	"github.com/Trendyol/go-dcp-sql/couchbase"
 	"github.com/Trendyol/go-dcp-sql/sql"
 	_ "github.com/lib/pq"
 )
 
 func mapper(event couchbase.Event) []sql.Model {
-	var raw = sql.Raw{
-		Query: fmt.Sprintf(
-			"INSERT INTO `example-schema`.`example-table` (key, value) VALUES ($1, $2);",
-		),
-		Args: []interface{}{
-			string(event.Key),
-			string(event.Value),
-		},
+	key := string(event.Key)
+	if event.IsMutated {
+		u := sql.NewUpsert(
+			"public.example_table",
+			[]string{"id", "name"},
+			[]any{key, string(event.Value)},
+			[]string{"id"},
+			"name",
+		)
+		u.Key = key
+		u.CreatedAtColumn = "created_at"
+		u.UpdatedAtColumn = "updated_at"
+		return []sql.Model{u}
 	}
-
-	return []sql.Model{&raw}
+	if event.IsDeleted || event.IsExpired {
+		d := sql.NewDelete("public.example_table", []string{"id"}, []any{key})
+		d.Key = key
+		return []sql.Model{d}
+	}
+	return nil
 }
 
 func main() {
