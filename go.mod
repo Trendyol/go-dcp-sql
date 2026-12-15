@@ -3,7 +3,7 @@ module github.com/Trendyol/go-dcp-sql
 go 1.26.0
 
 require (
-	github.com/Trendyol/go-dcp v1.4.3
+	github.com/Trendyol/go-dcp v1.4.5
 	github.com/couchbase/gocbcore/v10 v10.10.1
 	github.com/prometheus/client_golang v1.25.0
 	gopkg.in/yaml.v3 v3.0.1
