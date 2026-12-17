@@ -10,7 +10,7 @@ The root module is **driver-agnostic** — blank-import any `database/sql` drive
 
 * **Multi-row coalescing** for contiguous `Upsert`, `Insert`, and `Delete` actions (with duplicate conflict-key deduplication to avoid PostgreSQL `SQLSTATE 21000`).
 * **Pipelined concurrent writes** (`concurrentRequest: 4`) preserving per-`(table, key)` ordering and FIFO offset acknowledgment.
-* **Optional atomic transactions & single-RTT optimization**: enable `sql.useTransactions: true` to wrap multi-statement batches in `BEGIN`/`COMMIT`; single coalesced statements always skip explicit transaction round trips.
+* **Optional atomic transactions & single-RTT optimization**: enable `sql.useTransactions: true` to wrap multi-statement batches in `BEGIN`/`COMMIT`; single coalesced statements skip explicit transaction round trips.
 * **4 SQL dialects**: PostgreSQL, MySQL / MariaDB, SQLite, and SQL Server.
 * **Typed & raw models**: `sql.Insert`, `sql.Upsert`, `sql.Update`, `sql.Delete`, and `sql.Raw` (`DefaultMapper` emits typed `Upsert`/`Delete` models automatically).
 * **Resilience**: optional jittered retries for transient SQL errors (`sql.retry.*`), row-level failure isolation via `SinkResponseHandler`, and 15s bounded shutdown drain.
