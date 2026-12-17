@@ -10,7 +10,7 @@ The root module is **driver-agnostic** — blank-import any `database/sql` drive
 
 * **Multi-row coalescing** for contiguous `Upsert`, `Insert`, and `Delete` actions (with duplicate conflict-key deduplication to avoid PostgreSQL `SQLSTATE 21000`).
 * **Pipelined concurrent writes** (`concurrentRequest: 4`) preserving per-`(table, key)` ordering and FIFO offset acknowledgment.
-* **Atomic transactions & single-RTT optimization**: multi-statement batches run in `BEGIN`/`COMMIT`; single coalesced statements skip explicit transaction round trips.
+* **Optional atomic transactions & single-RTT optimization**: enable `sql.useTransactions: true` to wrap multi-statement batches in `BEGIN`/`COMMIT`; single coalesced statements always skip explicit transaction round trips.
 * **4 SQL dialects**: PostgreSQL, MySQL / MariaDB, SQLite, and SQL Server.
 * **Typed & raw models**: `sql.Insert`, `sql.Upsert`, `sql.Update`, `sql.Delete`, and `sql.Raw` (`DefaultMapper` emits typed `Upsert`/`Delete` models automatically).
 * **Resilience**: optional jittered retries for transient SQL errors (`sql.retry.*`), row-level failure isolation via `SinkResponseHandler`, and 15s bounded shutdown drain.
@@ -27,7 +27,7 @@ The root module is **driver-agnostic** — blank-import any `database/sql` drive
 | Legacy `v0.1.0`-style (`raw` / `1` / `c1` / `off` / `low`) | 51.124s | 618 /s | 1.0× | 32.8 MiB | 8,176.2 MiB |
 | Raw SQL in tx (`raw` / `1000` / `c4` / `on` / `high`) | 5.108s | 6,185 /s | 10.0× | 101.7 MiB | 397.0 MiB |
 | Coalesced sync (`upsert` / `1000` / `c1` / `on` / `high`) | 2.911s | 10,851 /s | 17.6× | 46.0 MiB | 536.6 MiB |
-| **Default (`upsert` / `1000` / `c4` / `on` / `high`)** | **0.658s** | **48,037 /s** | **77.7×** | **105.3 MiB** | **538.4 MiB** |
+| **Coalesced (`upsert` / `1000` / `c4` / `on` / `high`)** | **0.658s** | **48,037 /s** | **77.7×** | **105.3 MiB** | **538.4 MiB** |
 | High concurrency (`upsert` / `1000` / `c8` / `on` / `high`) | **0.579s** | **54,563 /s** | **88.3×** | 166.0 MiB | 537.2 MiB |
 
 <details>
@@ -118,7 +118,7 @@ See [go-dcp configuration](https://github.com/Trendyol/go-dcp#configuration) for
 | `batchByteSizeLimit` | int / string | `10mb` | Max estimated bytes per batch (max `1 GiB`). |
 | `batchTickerDuration` | duration | `1s` | Max wait before flushing a partial batch. |
 | `concurrentRequest` | int | `4` | Max in-flight SQL flushes (`1..256`; `1` = synchronous). |
-| `useTransactions` | *bool | `true` | Wrap multi-statement batches in a transaction. |
+| `useTransactions` | *bool | `false` | Wrap multi-statement batches in a transaction. |
 | `maxParamsPerQuery` | int | dialect | Bind-parameter ceiling per coalesced statement. |
 | `skipRowsAffected` | bool | `false` | Skip `Result.RowsAffected()` calls. |
 | `pingOnStart` | *bool | `true` | Ping database during startup. |

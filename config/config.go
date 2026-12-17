@@ -188,7 +188,7 @@ func (s *SQL) applyPoolAndRetryDefaults() {
 		s.ConnMaxIdleTime = defaultConnMaxIdleTime
 	}
 	if s.UseTransactions == nil {
-		v := true
+		v := false
 		s.UseTransactions = &v
 	}
 	if s.PingOnStart == nil {
@@ -223,7 +223,7 @@ func (s SQL) EffectiveDialect() string {
 
 // TransactionsEnabled reports whether batch writes are wrapped in SQL transactions.
 func (s SQL) TransactionsEnabled() bool {
-	return s.UseTransactions == nil || *s.UseTransactions
+	return s.UseTransactions != nil && *s.UseTransactions
 }
 
 // PingOnStartEnabled reports whether NewBulk pings the database at startup.
