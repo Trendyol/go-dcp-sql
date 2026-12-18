@@ -45,12 +45,13 @@ func TestApplyDefaultsAndClone(t *testing.T) {
 		c.SQL.BatchSizeLimit != 1000 || c.SQL.ConcurrentRequest != 4 ||
 		c.SQL.MaxOpenConns != 16 || c.SQL.MaxIdleConns != 8 ||
 		c.SQL.MaxParamsPerQuery != defaultPostgresMaxParams ||
-		!c.SQL.TransactionsEnabled() || !c.SQL.PingOnStartEnabled() ||
+		c.SQL.TransactionsEnabled() || !c.SQL.PingOnStartEnabled() ||
 		c.Dcp.Dcp.Config.Priority != "high" {
 		t.Fatalf("unexpected defaults: %+v prio=%q", c.SQL, c.Dcp.Dcp.Config.Priority)
 	}
 
-	// Explicit false bools, custom priority, and retry defaults are preserved.
+	// Explicit bools, custom priority, and retry defaults are preserved.
+	on := true
 	off := false
 	custom := &Connector{
 		SQL: SQL{
@@ -58,7 +59,7 @@ func TestApplyDefaultsAndClone(t *testing.T) {
 			Host:              "127.0.0.1",
 			Port:              3306,
 			DBName:            "shop",
-			UseTransactions:   &off,
+			UseTransactions:   &on,
 			PingOnStart:       &off,
 			ConcurrentRequest: 12,
 			Retry:             Retry{Enabled: true},
@@ -66,7 +67,7 @@ func TestApplyDefaultsAndClone(t *testing.T) {
 	}
 	custom.Dcp.Dcp.Config.Priority = "low"
 	custom.ApplyDefaults()
-	if custom.SQL.TransactionsEnabled() ||
+	if !custom.SQL.TransactionsEnabled() ||
 		custom.SQL.PingOnStartEnabled() || custom.Dcp.Dcp.Config.Priority != "low" ||
 		custom.SQL.MaxOpenConns != 24 || custom.SQL.MaxIdleConns != 12 ||
 		custom.SQL.Retry.MaxRetries != 3 || custom.SQL.Retry.InitialInterval != 100*time.Millisecond ||
@@ -77,10 +78,10 @@ func TestApplyDefaultsAndClone(t *testing.T) {
 	// Clone isolates pointer & slice mutations.
 	cp := c.Clone()
 	cp.SQL.CollectionTableMapping[0].TableName = "other"
-	*cp.SQL.UseTransactions = false
+	*cp.SQL.UseTransactions = true
 	*cp.SQL.PingOnStart = false
 	if c.SQL.CollectionTableMapping[0].TableName != "public.orders" ||
-		!c.SQL.TransactionsEnabled() || !c.SQL.PingOnStartEnabled() {
+		c.SQL.TransactionsEnabled() || !c.SQL.PingOnStartEnabled() {
 		t.Fatal("Clone shared mutable fields with original")
 	}
 }

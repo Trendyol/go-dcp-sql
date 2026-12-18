@@ -323,10 +323,12 @@ func TestClassifySQLErrorAndRetryBackoff(t *testing.T) {
 	}
 }
 
-func TestSingleStatementSkipsTxAndMultiStatementUsesTx(t *testing.T) {
+func TestSingleStatementSkipsTxAndMultiStatementUsesTxWhenUseTransactionsEnabled(t *testing.T) {
 	db, st := openMockDB(t)
 	var commits atomic.Int32
+	on := true
 	cfg := baseTestCfg(1)
+	cfg.SQL.UseTransactions = &on
 	cfg.Dcp.Checkpoint.Type = "manual"
 	b, err := NewBulkWithOptions(cfg, func() { commits.Add(1) }, Options{DB: db})
 	if err != nil {

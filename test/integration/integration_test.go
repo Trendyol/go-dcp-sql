@@ -238,6 +238,7 @@ sql:
   batchSizeLimit: 100
   batchTickerDuration: 100ms
   concurrentRequest: 2
+  useTransactions: true
 `, env.cbHost, env.cbUser, pickFreePort(t), uniqueName("grp-batch"), env.pgHost, env.pgUser, env.pgDB)
 	if err := os.WriteFile(ymlPath, []byte(yml), 0o600); err != nil {
 		t.Fatal(err)
