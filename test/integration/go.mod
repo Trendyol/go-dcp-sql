@@ -8,7 +8,7 @@ require (
 	github.com/Trendyol/go-dcp v1.4.5
 	github.com/Trendyol/go-dcp-sql v0.0.0
 	github.com/couchbase/gocbcore/v10 v10.10.1
-	github.com/lib/pq v1.10.9
+	github.com/lib/pq v1.12.3
 )
 
 require (
